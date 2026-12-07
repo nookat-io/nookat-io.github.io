@@ -3,6 +3,8 @@ import { ArrowDownToLine, ArrowUpRight, Info } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { LATEST_RELEASE_URL, RELEASES_URL, useGitHub } from "@/lib/github";
 import {
+  BREW_INSTALL,
+  HOMEBREW_TAP_URL,
   type OS,
   PLATFORMS,
   formatHint,
@@ -13,7 +15,7 @@ import {
   primaryInstaller,
   useVisitor,
 } from "@/lib/downloads";
-import { PrimaryButton, TextLink, externalProps } from "./ui";
+import { CopyCommand, PrimaryButton, TextLink, externalProps } from "./ui";
 
 function AppleLogo({ className }: { className?: string }) {
   return (
@@ -180,6 +182,26 @@ export function DownloadSection() {
             </p>
           </div>
 
+          {os === "macos" && (
+            <div className="mt-6">
+              <p className="mb-2.5 text-[14px] text-on-navy-muted">
+                Or install with{" "}
+                <a
+                  href={HOMEBREW_TAP_URL}
+                  {...externalProps(HOMEBREW_TAP_URL)}
+                  className="text-on-navy underline decoration-white/25 underline-offset-4 hover:decoration-blue"
+                >
+                  Homebrew
+                </a>
+              </p>
+              <CopyCommand
+                command={BREW_INSTALL}
+                label="Copy Homebrew command"
+                className="bg-black/25"
+              />
+            </div>
+          )}
+
           {others.length > 0 && (
             <ul className="mt-6 divide-y divide-white/10 border-y border-white/10">
               {others.map((i) => (
@@ -221,9 +243,9 @@ export function DownloadSection() {
                 <span className="font-medium text-on-navy">
                   First launch on macOS:
                 </span>{" "}
-                Nookat isn't notarized by Apple yet, so macOS asks once.
-                Right-click the app in Applications and choose Open, or click
-                Open Anyway in System Settings, Privacy & Security.
+                Nookat isn't notarized by Apple yet, so macOS blocks it once.
+                Open the app, then click Open Anyway in System Settings, Privacy
+                & Security.
               </p>
             </div>
           )}

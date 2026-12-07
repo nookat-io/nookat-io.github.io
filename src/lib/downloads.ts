@@ -14,6 +14,9 @@ export type Installer = {
   size: number;
 };
 
+export const HOMEBREW_TAP_URL = "https://github.com/nookat-io/homebrew-tap";
+export const BREW_INSTALL = "brew install --cask nookat-io/tap/nookat";
+
 export const PLATFORMS: {
   id: OS;
   label: string;
