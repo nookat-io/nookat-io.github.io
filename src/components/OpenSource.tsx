@@ -1,7 +1,7 @@
-import { useState } from "react";
-import { Check, Copy, Download, GitFork, Star, Users } from "lucide-react";
+import { Download, GitFork, Star, Users } from "lucide-react";
 import { ISSUES_URL, REPO_URL, formatCount, useGitHub } from "@/lib/github";
 import {
+  CopyCommand,
   GithubMark,
   PrimaryButton,
   SectionHead,
@@ -16,36 +16,6 @@ const TREE = [
 ] as const;
 
 const CLONE = "git clone https://github.com/nookat-io/nookat";
-
-function CloneCommand() {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(CLONE);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setCopied(false);
-    }
-  };
-  return (
-    <div className="on-dark flex items-center gap-3 rounded-[10px] bg-ink py-1.5 pl-4 pr-1.5">
-      <code className="min-w-0 flex-1 py-1.5 font-mono text-[13px] leading-[1.6] text-on-navy [overflow-wrap:anywhere]">
-        <span className="select-none text-blue">$ </span>
-        {CLONE}
-      </code>
-      <button
-        type="button"
-        onClick={copy}
-        aria-label={copied ? "Copied" : "Copy clone command"}
-        title={copied ? "Copied" : "Copy"}
-        className="grid size-9 shrink-0 place-items-center rounded-md bg-white/10 text-on-navy transition-colors hover:bg-blue-strong hover:text-white"
-      >
-        {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
-      </button>
-    </div>
-  );
-}
 
 function RepoStats() {
   const gh = useGitHub();
@@ -109,7 +79,7 @@ export function OpenSource() {
               reproductions, docs fixes and pull requests are all welcome.
             </p>
             <div className="mt-7">
-              <CloneCommand />
+              <CopyCommand command={CLONE} label="Copy clone command" />
             </div>
             <p className="mt-6">
               <TextLink href={ISSUES_URL} className="text-[15px] text-ink">

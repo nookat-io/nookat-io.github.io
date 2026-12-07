@@ -8,6 +8,7 @@ Live at [nookat.io](https://nookat.io).
 
 - An interactive preview of the app with sample data, built from the real app's screens and actions.
 - A download button for the visitor's OS and CPU, built from the latest GitHub release, with every other installer and its size listed below.
+- On macOS, the `brew install --cask nookat-io/tap/nookat` command for the [Nookat Homebrew tap](https://github.com/nookat-io/homebrew-tap).
 - Live project numbers (stars, forks, contributors, installer downloads) from the GitHub API, hidden rather than guessed when the API is unavailable.
 
 ## Development
