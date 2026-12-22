@@ -113,10 +113,6 @@ function General({ version }: { version: string | null }) {
             label="Check for updates"
             description="Automatically check for new versions"
           />
-          <ToggleRow
-            label="Automatic updates"
-            description="Automatically download and install updates"
-          />
         </Group>
       </Section>
       <Section title="Privacy">
