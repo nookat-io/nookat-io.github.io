@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { Plus } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { BREW_INSTALL } from "@/lib/downloads";
 import { ISSUES_URL } from "@/lib/github";
 import { TextLink } from "./ui";
 
@@ -13,10 +14,10 @@ const FAQS: { q: string; a: ReactNode }[] = [
     a: (
       <>
         You need a container engine; Nookat is the app on top of it. It connects
-        to Docker Engine, Colima or Lima over the Docker API and honors{" "}
-        <code className={code}>DOCKER_HOST</code> and Docker contexts. On a Mac
-        with no engine, Nookat can install Colima through Homebrew and start it
-        for you.
+        to the Docker-compatible engine your terminal already uses, through{" "}
+        <code className={code}>DOCKER_HOST</code>, your Docker context or the
+        default socket. On a Mac with no engine, Nookat can install Colima for
+        you, with or without Homebrew, and start it.
       </>
     ),
   },
@@ -29,13 +30,13 @@ const FAQS: { q: string; a: ReactNode }[] = [
     a: "macOS 11 Big Sur or later as one universal build for Apple silicon and Intel. Windows 10 or later on x64, as a setup .exe or an .msi. Linux on x86_64 and ARM64, as an AppImage, .deb or .rpm.",
   },
   {
-    q: "macOS says Nookat can't be opened. What now?",
+    q: "How do I install it on a Mac?",
     a: (
       <>
-        Nookat isn't notarized with an Apple Developer ID yet, so macOS asks
-        once. Right-click Nookat in Applications and choose Open, or go to
-        System Settings, Privacy & Security, and click Open Anyway. After that
-        it opens normally.
+        Open the .dmg and drag Nookat to Applications, or run{" "}
+        <code className={cn(code, "sm:whitespace-nowrap")}>{BREW_INSTALL}</code>
+        . The app is signed with a Developer ID and notarized by Apple, so it
+        needs no exception in Privacy & Security.
       </>
     ),
   },

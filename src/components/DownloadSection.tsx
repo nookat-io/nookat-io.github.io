@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowDownToLine, ArrowUpRight, Info } from "lucide-react";
+import { ArrowDownToLine, ArrowUpRight, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { LATEST_RELEASE_URL, RELEASES_URL, useGitHub } from "@/lib/github";
 import {
@@ -179,6 +179,15 @@ export function DownloadSection() {
             </PrimaryButton>
             <p className="mt-2.5 text-[13.5px] text-on-navy-faint">
               {platform.requirement}
+              {platform.trust && (
+                <span className="mt-1 flex items-center gap-1.5 text-on-navy-muted">
+                  <ShieldCheck
+                    className="size-4 shrink-0 text-blue"
+                    strokeWidth={2}
+                  />
+                  {platform.trust}
+                </span>
+              )}
             </p>
           </div>
 
@@ -231,23 +240,6 @@ export function DownloadSection() {
                 </li>
               ))}
             </ul>
-          )}
-
-          {os === "macos" && (
-            <div className="mt-6 flex gap-3 rounded-xl bg-white/[0.05] p-4 text-[14px] leading-relaxed text-on-navy-muted">
-              <Info
-                className="mt-0.5 size-4 shrink-0 text-blue"
-                strokeWidth={2}
-              />
-              <p>
-                <span className="font-medium text-on-navy">
-                  First launch on macOS:
-                </span>{" "}
-                Nookat isn't notarized by Apple yet, so macOS blocks it once.
-                Open the app, then click Open Anyway in System Settings, Privacy
-                & Security.
-              </p>
-            </div>
           )}
 
           <p className="mt-6 text-[14px]">

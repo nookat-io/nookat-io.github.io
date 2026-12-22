@@ -127,30 +127,22 @@
         width: 146px;
         white-space: nowrap;
       }
-      .badge {
+      .state {
         display: inline-flex;
         align-items: center;
-        justify-content: center;
         width: 84px;
-        gap: 7px;
-        font-size: 14px;
-        padding: 3px 10px;
-        border-radius: 99px;
-        background: rgba(34, 197, 94, 0.12);
-        color: #86efac;
-        box-shadow: inset 0 0 0 1px rgba(34, 197, 94, 0.25);
+        gap: 9px;
+        font-size: 15px;
       }
-      .badge:before {
+      .state:before {
         content: "";
-        width: 6px;
-        height: 6px;
+        width: 9px;
+        height: 9px;
         border-radius: 50%;
-        background: currentColor;
+        background: #22c55e;
       }
-      .badge.x {
-        background: rgba(255, 255, 255, 0.04);
-        color: #9aa3b2;
-        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+      .state.x:before {
+        background: #7f8898;
       }
     </style>
   </head>
@@ -167,30 +159,30 @@
       <div class="head">Containers</div>
       <div class="row">
         <span class="n" style="font-weight: 600">storefront</span
-        ><span class="badge">running</span>
+        ><span class="state">Running</span>
       </div>
       <div class="row">
         <span class="n c">storefront-web-1</span
         ><span class="img">nginx:1.27-alpine</span
-        ><span class="badge">running</span>
+        ><span class="state">Running</span>
       </div>
       <div class="row">
         <span class="n c">storefront-api-1</span
         ><span class="img">node:22-alpine</span
-        ><span class="badge">running</span>
+        ><span class="state">Running</span>
       </div>
       <div class="row">
         <span class="n c">storefront-db-1</span
         ><span class="img">postgres:16-alpine</span
-        ><span class="badge">running</span>
+        ><span class="state">Running</span>
       </div>
       <div class="row">
         <span class="n">redis-cache</span><span class="img">redis:7-alpine</span
-        ><span class="badge">running</span>
+        ><span class="state">Running</span>
       </div>
       <div class="row">
         <span class="n">mailpit</span><span class="img">axllent/mailpit</span
-        ><span class="badge x">exited</span>
+        ><span class="state x">Exited</span>
       </div>
     </div>
   </body>

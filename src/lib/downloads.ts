@@ -21,11 +21,13 @@ export const PLATFORMS: {
   id: OS;
   label: string;
   requirement: string;
+  trust?: string;
 }[] = [
   {
     id: "macos",
     label: "macOS",
     requirement: "macOS 11 Big Sur or later, Apple silicon and Intel",
+    trust: "Signed with a Developer ID and notarized by Apple",
   },
   { id: "windows", label: "Windows", requirement: "Windows 10 or later, x64" },
   {
