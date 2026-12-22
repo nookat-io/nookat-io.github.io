@@ -1,19 +1,40 @@
 import { Fragment, useMemo, useState } from "react";
 import {
+  BrushCleaning,
   ChevronRight,
   FileText,
   Pause,
   Play,
-  RotateCw,
+  Plus,
+  RotateCcw,
   Square,
   SquareTerminal,
   Trash2,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
-import type { Action, Container, ContainerState } from "./model";
+import { CreateContainer } from "./CreateContainer";
+import {
+  type Action,
+  type Container,
+  type ContainerState,
+  type Image,
+  type Network,
+  type Volume,
+  asksBeforeDeleting,
+  canOpenTerminal,
+  canPause,
+  canRestart,
+  canResume,
+  canStart,
+  canStop,
+  groupStatus,
+  needsForce,
+  statusOf,
+} from "./model";
 import {
   AppButton,
   Checkbox,
+  ConfirmSheet,
   Controls,
   EmptyRow,
   type MenuItem,
@@ -21,8 +42,10 @@ import {
   RowMenu,
   SearchField,
   Segmented,
-  StateBadge,
+  StatusLabel,
   Tag,
+  countNote,
+  emptyTitle,
   mono,
   td,
   th,
@@ -30,16 +53,66 @@ import {
 
 type Filter = "all" | "running" | "stopped";
 
-const isLive = (s: ContainerState) => s === "running" || s === "restarting";
+const EMPTY_TITLE: Record<Filter, string> = {
+  all: "No containers",
+  running: "No running containers",
+  stopped: "No stopped containers",
+};
+
+/** Asks before containers are deleted, in the words of the app's own dialog. */
+function DeleteDialog({
+  containers,
+  onConfirm,
+  onClose,
+}: {
+  containers: Container[];
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const count = containers.length;
+  const force = containers.some(needsForce);
+  const verb = force ? "Force delete" : "Delete";
+  const button = force ? "Force Delete" : "Delete";
+  const kills =
+    count === 1
+      ? "The container is killed without a graceful shutdown and deleted with the files it wrote outside its volumes. Its volumes are kept."
+      : "Containers that are not stopped are killed without a graceful shutdown, and each container is deleted with the files it wrote outside its volumes. Their volumes are kept.";
+  const deletes =
+    "Each container is deleted with the files it wrote outside its volumes. Their volumes are kept.";
+  return (
+    <ConfirmSheet
+      title={
+        count === 1 ? `${verb} this container?` : `${verb} ${count} containers?`
+      }
+      consequence={`${force ? kills : deletes} This cannot be undone.`}
+      itemsLabel="Containers to delete"
+      items={containers.map((c) => ({
+        name: c.name,
+        note: needsForce(c) ? statusOf(c.state).label : undefined,
+      }))}
+      confirmText={
+        count === 1 ? `${button} Container` : `${button} ${count} Containers`
+      }
+      onConfirm={onConfirm}
+      onClose={onClose}
+    />
+  );
+}
 
 export function ContainersView({
   containers,
+  images,
+  volumes,
+  networks,
   dispatch,
   onRestart,
   onLogs,
   onTerminal,
 }: {
   containers: Container[];
+  images: Image[];
+  volumes: Volume[];
+  networks: Network[];
   dispatch: (a: Action) => void;
   onRestart: (ids: string[]) => void;
   onLogs: (c: Container) => void;
@@ -49,13 +122,16 @@ export function ContainersView({
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [collapsed, setCollapsed] = useState<string[]>([]);
+  const [dialog, setDialog] = useState<"create" | "prune" | string[] | null>(
+    null,
+  );
+  const closeDialog = () => setDialog(null);
 
   const visible = useMemo(
     () =>
       containers.filter((c) => {
-        if (filter === "running" && !isLive(c.state) && c.state !== "paused")
-          return false;
-        if (filter === "stopped" && c.state !== "exited") return false;
+        if (filter === "running" && c.state !== "running") return false;
+        if (filter === "stopped" && c.state === "running") return false;
         const q = query.trim().toLowerCase();
         return !q || c.name.includes(q) || c.image.includes(q);
       }),
@@ -85,40 +161,48 @@ export function ContainersView({
     dispatch({ type: "containers/delete", ids });
     setSelected((s) => s.filter((id) => !ids.includes(id)));
   };
+  const askToRemove = (targets: Container[]) => {
+    const ids = targets.map((c) => c.id);
+    if (asksBeforeDeleting(targets)) setDialog(ids);
+    else remove(ids);
+  };
+  /** A bulk action reaches only the containers whose state allows it. */
+  const idsWhere = (cs: Container[], allows: (c: Container) => boolean) =>
+    cs.filter(allows).map((c) => c.id);
 
   const menuFor = (c: Container): MenuItem[] => {
     const items: MenuItem[] = [];
-    if (c.state === "exited")
+    if (canStart(c))
       items.push({
         label: "Start",
         icon: Play,
         onSelect: () => set([c.id], "running"),
       });
-    if (isLive(c.state))
+    if (canStop(c))
       items.push({
         label: "Stop",
         icon: Square,
         onSelect: () => set([c.id], "exited"),
       });
-    if (c.state === "running")
+    if (canPause(c))
       items.push({
         label: "Pause",
         icon: Pause,
         onSelect: () => set([c.id], "paused"),
       });
-    if (c.state === "paused")
+    if (canResume(c))
       items.push({
         label: "Resume",
         icon: Play,
         onSelect: () => set([c.id], "running"),
       });
-    if (c.state !== "exited")
+    if (canRestart(c))
       items.push({
         label: "Restart",
-        icon: RotateCw,
+        icon: RotateCcw,
         onSelect: () => onRestart([c.id]),
       });
-    if (c.state === "running")
+    if (canOpenTerminal(c))
       items.push({
         label: "Terminal",
         icon: SquareTerminal,
@@ -126,50 +210,63 @@ export function ContainersView({
       });
     items.push({ label: "Logs", icon: FileText, onSelect: () => onLogs(c) });
     items.push({
-      label: c.state === "exited" ? "Delete" : "Force Delete",
+      label: needsForce(c) ? "Force Delete" : "Delete",
       icon: Trash2,
       danger: true,
-      onSelect: () => remove([c.id]),
+      onSelect: () => askToRemove([c]),
     });
     return items;
   };
 
-  const anyStopped = containers.some((c) => c.state === "exited");
+  const stopped = containers.filter(canStart);
   const bulk = selectedRows.length > 0 && (
     <>
-      {selectedRows.some((c) => c.state === "exited") && (
-        <AppButton icon={Play} onClick={() => set(live, "running")}>
+      {selectedRows.some(canStart) && (
+        <AppButton
+          icon={Play}
+          onClick={() => set(idsWhere(selectedRows, canStart), "running")}
+        >
           Start
         </AppButton>
       )}
-      {selectedRows.some((c) => isLive(c.state)) && (
-        <AppButton icon={Square} onClick={() => set(live, "exited")}>
+      {selectedRows.some(canStop) && (
+        <AppButton
+          icon={Square}
+          onClick={() => set(idsWhere(selectedRows, canStop), "exited")}
+        >
           Stop
         </AppButton>
       )}
-      {selectedRows.some((c) => c.state === "running") && (
+      {selectedRows.some(canPause) && (
         <AppButton
           icon={Pause}
-          onClick={() =>
-            set(
-              live.filter(
-                (id) =>
-                  selectedRows.find((c) => c.id === id)?.state === "running",
-              ),
-              "paused",
-            )
-          }
+          onClick={() => set(idsWhere(selectedRows, canPause), "paused")}
         >
           Pause
         </AppButton>
       )}
-      {selectedRows.some((c) => c.state !== "exited") && (
-        <AppButton icon={RotateCw} onClick={() => onRestart(live)}>
+      {selectedRows.some(canResume) && (
+        <AppButton
+          icon={Play}
+          onClick={() => set(idsWhere(selectedRows, canResume), "running")}
+        >
+          Resume
+        </AppButton>
+      )}
+      {selectedRows.some(canRestart) && (
+        <AppButton
+          icon={RotateCcw}
+          onClick={() => onRestart(idsWhere(selectedRows, canRestart))}
+        >
           Restart
         </AppButton>
       )}
-      <AppButton variant="danger" icon={Trash2} onClick={() => remove(live)}>
-        Delete
+      <AppButton
+        variant="danger"
+        icon={Trash2}
+        onClick={() => askToRemove(selectedRows)}
+      >
+        {selectedRows.some(needsForce) ? "Force Delete" : "Delete"}
       </AppButton>
     </>
   );
@@ -202,13 +299,13 @@ export function ContainersView({
       </td>
       <td className={cn(td, mono, "hidden sm:table-cell")}>{c.image}</td>
       <td className={td}>
-        <StateBadge state={c.state} />
+        <StatusLabel status={statusOf(c.state)} />
       </td>
       <td className={cn(td, "hidden whitespace-nowrap lg:table-cell")}>
         {c.created}
       </td>
       <td className={cn(td, mono, "hidden md:table-cell")}>
-        {c.ports.length ? (
+        {needsForce(c) && c.ports.length > 0 ? (
           <span className="text-blue underline decoration-blue/35 underline-offset-2">
             {c.ports.join(", ")}
           </span>
@@ -226,17 +323,25 @@ export function ContainersView({
     <div>
       <PageHeader
         title="Containers"
-        subtitle={`Manage your containers - ${containers.length} containers found`}
+        subtitle={`Manage your containers${countNote(containers.length, "container")}`}
         actions={
-          bulk || (
+          <>
+            {bulk || (
+              <AppButton
+                icon={BrushCleaning}
+                onClick={() => setDialog("prune")}
+              >
+                Prune Stopped
+              </AppButton>
+            )}
             <AppButton
-              icon={Trash2}
-              disabled={!anyStopped}
-              onClick={() => dispatch({ type: "containers/prune" })}
+              variant="primary"
+              icon={Plus}
+              onClick={() => setDialog("create")}
             >
-              Prune Stopped
+              Create Container
             </AppButton>
-          )
+          </>
         }
       />
       <Controls>
@@ -271,7 +376,7 @@ export function ContainersView({
             </th>
             <th className={th}>Name</th>
             <th className={cn(th, "hidden w-[30%] sm:table-cell")}>Image</th>
-            <th className={cn(th, "w-[108px]")}>Status</th>
+            <th className={cn(th, "w-[128px]")}>Status</th>
             <th className={cn(th, "hidden w-[112px] lg:table-cell")}>
               Created
             </th>
@@ -284,8 +389,6 @@ export function ContainersView({
         <tbody>
           {groups.projects.map(([project, members]) => {
             const open = !collapsed.includes(project);
-            const anyRunning = members.some((m) => isLive(m.state));
-            const ids = members.map((m) => m.id);
             return (
               <Fragment key={project}>
                 <tr className="border-t border-app-line/70 bg-white/[0.015]">
@@ -319,7 +422,7 @@ export function ContainersView({
                     <Tag>{members.length} containers</Tag>
                   </td>
                   <td className={td}>
-                    <StateBadge state={anyRunning ? "running" : "exited"} />
+                    <StatusLabel status={groupStatus(members)} />
                   </td>
                   <td className={cn(td, "hidden lg:table-cell")}>-</td>
                   <td className={cn(td, "hidden md:table-cell")}>-</td>
@@ -327,21 +430,33 @@ export function ContainersView({
                     <RowMenu
                       label={`Actions for ${project}`}
                       items={[
+                        ...(members.some(canStart)
+                          ? [
+                              {
+                                label: "Start",
+                                icon: Play,
+                                onSelect: () =>
+                                  set(idsWhere(members, canStart), "running"),
+                              },
+                            ]
+                          : []),
+                        ...(members.some(canStop)
+                          ? [
+                              {
+                                label: "Stop",
+                                icon: Square,
+                                onSelect: () =>
+                                  set(idsWhere(members, canStop), "exited"),
+                              },
+                            ]
+                          : []),
                         {
-                          label: "Start",
-                          icon: Play,
-                          onSelect: () => set(ids, "running"),
-                        },
-                        {
-                          label: "Stop",
-                          icon: Square,
-                          onSelect: () => set(ids, "exited"),
-                        },
-                        {
-                          label: anyRunning ? "Force Delete" : "Delete",
+                          label: members.some(needsForce)
+                            ? "Force Delete"
+                            : "Delete",
                           icon: Trash2,
                           danger: true,
-                          onSelect: () => remove(ids),
+                          onSelect: () => askToRemove(members),
                         },
                       ]}
                     />
@@ -355,12 +470,48 @@ export function ContainersView({
           {visible.length === 0 && (
             <EmptyRow colSpan={7}>
               {containers.length === 0
-                ? "No containers. Start something from your terminal and it appears here."
-                : "No containers match this filter."}
+                ? "No containers yet. Create one with Create Container, or start one from a terminal with docker run."
+                : emptyTitle(EMPTY_TITLE[filter], query)}
             </EmptyRow>
           )}
         </tbody>
       </table>
+      {dialog === "create" && (
+        <CreateContainer
+          containers={containers}
+          images={images}
+          volumes={volumes}
+          networks={networks}
+          dispatch={dispatch}
+          onClose={closeDialog}
+        />
+      )}
+      {dialog === "prune" && (
+        <ConfirmSheet
+          title="Prune stopped containers?"
+          consequence="Every stopped container is deleted with the files it wrote outside its volumes. Their volumes are kept. This cannot be undone."
+          itemsLabel="Containers to remove"
+          items={stopped.map((c) => ({
+            name: c.name,
+            note: statusOf(c.state).label,
+          }))}
+          emptyMessage="No stopped containers to remove."
+          confirmText={
+            stopped.length === 0
+              ? "Nothing to Remove"
+              : `Remove ${stopped.length} Container${stopped.length === 1 ? "" : "s"}`
+          }
+          onConfirm={() => remove(stopped.map((c) => c.id))}
+          onClose={closeDialog}
+        />
+      )}
+      {Array.isArray(dialog) && (
+        <DeleteDialog
+          containers={containers.filter((c) => dialog.includes(c.id))}
+          onConfirm={() => remove(dialog)}
+          onClose={closeDialog}
+        />
+      )}
     </div>
   );
 }

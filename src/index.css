@@ -42,6 +42,7 @@
   --color-blue-strong: #1672d0;
   --color-blue-strong-hover: #1563bb;
   --color-blue-wash: #cfe4fa;
+  --color-blue-light: #8cc8f9;
 
   /* Green: running state only, as the app shows it */
   --color-green: #22c55e;
@@ -63,6 +64,7 @@
   --color-app-text: #e8ebf0;
   --color-app-muted: #9aa3b2;
   --color-app-faint: #7f8898;
+  --color-app-danger: #f2a297;
   --color-amber: #f0c674;
 
   --animate-rise: rise 0.9s cubic-bezier(0.16, 1, 0.3, 1) backwards;

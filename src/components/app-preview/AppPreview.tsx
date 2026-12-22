@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import {
   Box,
   ChevronsLeft,
+  CirclePause,
   Copy,
   Download,
   HardDrive,
@@ -11,6 +12,7 @@ import {
   RefreshCw,
   RotateCcw,
   Settings,
+  Settings2,
   SunMoon,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -22,10 +24,19 @@ import {
   type Container,
   LOG_LINES,
   type View,
+  type VmResources,
+  engineStatus,
   initialState,
   reducer,
+  shellOf,
 } from "./model";
-import { AppButton, Sheet } from "./parts";
+import {
+  AppButton,
+  SearchField,
+  SelectInput,
+  Sheet,
+  StatusLabel,
+} from "./parts";
 
 const NAV: { id: View; label: string; icon: typeof Box }[] = [
   { id: "containers", label: "Containers", icon: Box },
@@ -67,6 +78,21 @@ export function AppPreview({
     );
   };
 
+  const runEngine = (
+    transition: "starting" | "restarting" | "stopping",
+    vm?: VmResources,
+  ) => {
+    dispatch({ type: "engine/set", engine: transition, vm });
+    later(
+      () =>
+        dispatch({
+          type: "engine/set",
+          engine: transition === "stopping" ? "stopped" : "running",
+        }),
+      1400,
+    );
+  };
+
   const showToast = (message: string) => {
     setToast(message);
     later(() => setToast((t) => (t === message ? null : t)), 4200);
@@ -74,7 +100,7 @@ export function AppPreview({
 
   const closeLogs = useCallback(() => setLogsFor(null), []);
   const dirty = state !== initialState;
-  const engineView = view === "settings";
+  const engine = engineStatus(state.engine);
 
   return (
     <figure className={cn("m-0", className)}>
@@ -89,10 +115,6 @@ export function AppPreview({
             <span className="size-3 rounded-full bg-[#febc2e]" />
             <span className="size-3 rounded-full bg-[#28c840]" />
           </div>
-          <span className="flex-1 text-center text-[12px] font-medium text-app-muted">
-            Nookat
-          </span>
-          <span className="w-[52px]" />
         </div>
 
         <div className="flex h-[540px] md:h-[clamp(480px,46vw,560px)]">
@@ -204,19 +226,7 @@ export function AppPreview({
                 })}
               </nav>
               <div className="ml-auto flex shrink-0 items-center gap-3">
-                <span className="flex items-center gap-2 text-[12.5px] text-app-muted">
-                  <span
-                    className={cn(
-                      "size-2 rounded-full",
-                      state.engineRunning
-                        ? "bg-green shadow-[0_0_0_3px_rgba(34,197,94,0.16)]"
-                        : "bg-app-faint",
-                    )}
-                  />
-                  <span className="hidden sm:inline">
-                    {state.engineRunning ? "Running" : "Not Running"}
-                  </span>
-                </span>
+                <StatusLabel status={engine} />
                 <span
                   aria-hidden="true"
                   className="hidden size-8 place-items-center rounded-md text-app-faint sm:grid"
@@ -227,24 +237,43 @@ export function AppPreview({
             </div>
 
             <div className="scroll-dark min-h-0 flex-1 overflow-auto">
-              {!state.engineRunning && !engineView ? (
-                <div className="grid h-full place-items-center px-6 text-center">
-                  <div>
-                    <p className="text-[15px] font-semibold text-app-text">
-                      The engine is stopped
+              {state.engine !== "running" && view !== "settings" ? (
+                <div className="grid h-full place-items-center px-6 py-8 text-center">
+                  <div className="flex flex-col items-center">
+                    <span className="grid size-11 place-items-center rounded-full bg-amber/12 text-amber">
+                      <CirclePause className="size-5" strokeWidth={2} />
+                    </span>
+                    <p className="mt-3 text-[18px] font-semibold tracking-[-0.02em] text-app-text">
+                      Colima is {engine.label.toLowerCase()}
                     </p>
-                    <p className="mx-auto mt-1 max-w-[300px] text-[12.5px] text-app-muted">
-                      Nothing to show until a container engine is running.
+                    <p className="mt-1.5 max-w-[340px] text-[12.5px] text-app-muted">
+                      Colima runs your containers in a Linux VM, and that VM is
+                      not running.
                     </p>
-                    <div className="mt-4 flex justify-center">
+                    {state.engine === "stopped" && (
+                      <p className="mt-1.5 text-[12.5px] font-medium text-app-text">
+                        Start Colima to see your containers.
+                      </p>
+                    )}
+                    <div className="mt-4 flex flex-wrap justify-center gap-2">
                       <AppButton
                         variant="primary"
                         icon={Play}
-                        onClick={() =>
-                          dispatch({ type: "engine/set", running: true })
-                        }
+                        disabled={state.engine !== "stopped"}
+                        onClick={() => runEngine("starting")}
                       >
-                        Start Engine
+                        {state.engine === "stopped"
+                          ? "Start Colima"
+                          : `${engine.label}...`}
+                      </AppButton>
+                      <AppButton
+                        icon={Settings2}
+                        onClick={() => {
+                          setSettingsTab("engine");
+                          setView("settings");
+                        }}
+                      >
+                        Engine settings
                       </AppButton>
                     </div>
                   </div>
@@ -252,12 +281,15 @@ export function AppPreview({
               ) : view === "containers" ? (
                 <ContainersView
                   containers={state.containers}
+                  images={state.images}
+                  volumes={state.volumes}
+                  networks={state.networks}
                   dispatch={dispatch}
                   onRestart={restart}
                   onLogs={setLogsFor}
                   onTerminal={(c) =>
                     showToast(
-                      `Opened your terminal: docker exec -it ${c.name} bash`,
+                      `Opened your terminal: docker exec -it ${c.name} ${shellOf(c)}`,
                     )
                   }
                 />
@@ -274,16 +306,21 @@ export function AppPreview({
                   dispatch={dispatch}
                 />
               ) : view === "networks" ? (
-                <NetworksView networks={state.networks} dispatch={dispatch} />
+                <NetworksView
+                  networks={state.networks}
+                  containers={state.containers}
+                  dispatch={dispatch}
+                />
               ) : (
                 <SettingsView
                   tab={settingsTab}
                   onTab={setSettingsTab}
                   containers={state.containers}
                   images={state.images}
-                  engineRunning={state.engineRunning}
+                  engine={state.engine}
+                  vm={state.vm}
                   version={version}
-                  dispatch={dispatch}
+                  onEngine={runEngine}
                 />
               )}
             </div>
@@ -310,6 +347,7 @@ export function AppPreview({
           <button
             type="button"
             onClick={() => {
+              timers.current.splice(0).forEach(clearTimeout);
               dispatch({ type: "reset" });
               setLogsFor(null);
               setToast(null);
@@ -325,6 +363,8 @@ export function AppPreview({
   );
 }
 
+const LINE_COUNTS = ["1,000", "5,000", "10,000"];
+
 function LogsSheet({
   container,
   onClose,
@@ -332,32 +372,30 @@ function LogsSheet({
   container: Container;
   onClose: () => void;
 }) {
-  const [lines, setLines] = useState(
-    () => LOG_LINES[container.name] ?? ["(no output)"],
-  );
+  const [lines, setLines] = useState(() => LOG_LINES[container.name] ?? []);
+  const [query, setQuery] = useState("");
   const [copied, setCopied] = useState(false);
   const text = lines.join("\n");
+  const shown = lines.filter((line) =>
+    line.toLowerCase().includes(query.trim().toLowerCase()),
+  );
 
   return (
     <Sheet
       title={`Container Logs: ${container.name}`}
+      description={
+        container.state !== "running" &&
+        `Container is ${container.state}. Historical logs only.`
+      }
       onClose={onClose}
-      actions={
+      footer={
         <>
-          <AppButton
-            icon={RefreshCw}
-            onClick={() =>
-              setLines((l) =>
-                container.state === "running"
-                  ? [...l, `[http] GET /health 200 ${2 + (l.length % 3)}ms`]
-                  : l,
-              )
-            }
-          >
-            <span className="hidden sm:inline">Refresh</span>
-          </AppButton>
+          <span className="mr-auto text-[12px] text-app-muted tabular-nums">
+            {shown.length} log entries
+          </span>
           <AppButton
             icon={Copy}
+            disabled={lines.length === 0}
             onClick={() =>
               navigator.clipboard?.writeText(text).then(
                 () => setCopied(true),
@@ -365,32 +403,67 @@ function LogsSheet({
               )
             }
           >
-            <span className="hidden sm:inline">
-              {copied ? "Copied" : "Copy"}
-            </span>
+            {copied ? "Copied" : "Copy"}
           </AppButton>
           <AppButton
             icon={Download}
+            disabled={lines.length === 0}
             onClick={() => {
               const url = URL.createObjectURL(
                 new Blob([text + "\n"], { type: "text/plain" }),
               );
               const a = Object.assign(document.createElement("a"), {
                 href: url,
-                download: `${container.name}.log`,
+                download: `${container.name}-logs.txt`,
               });
               a.click();
               URL.revokeObjectURL(url);
             }}
           >
-            <span className="hidden sm:inline">Download</span>
+            Download
+          </AppButton>
+          <AppButton variant="primary" onClick={onClose}>
+            Close
           </AppButton>
         </>
       }
     >
-      <pre className="m-0 px-4 py-3 font-mono text-[12px] leading-[1.75] whitespace-pre-wrap text-app-text/85">
-        {text}
-      </pre>
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
+        <div className="min-w-40 flex-1">
+          <SearchField
+            wide
+            value={query}
+            onChange={setQuery}
+            placeholder="Search logs..."
+          />
+        </div>
+        <SelectInput aria-label="Lines" className="w-auto">
+          {LINE_COUNTS.map((count) => (
+            <option key={count}>Last {count} lines</option>
+          ))}
+        </SelectInput>
+        <AppButton
+          icon={RefreshCw}
+          onClick={() =>
+            setLines((l) =>
+              container.state === "running" && l.length > 0
+                ? [...l, `[http] GET /health 200 ${2 + (l.length % 3)}ms`]
+                : l,
+            )
+          }
+        >
+          Refresh
+        </AppButton>
+      </div>
+      {shown.length === 0 ? (
+        <p className="px-4 py-8 text-center text-[12.5px] text-app-muted">
+          No logs found
+        </p>
+      ) : (
+        <pre className="m-0 px-4 py-3 font-mono text-[12px] leading-[1.75] whitespace-pre-wrap text-app-text/85 [overflow-wrap:anywhere]">
+          {shown.join("\n")}
+        </pre>
+      )}
     </Sheet>
   );
 }
