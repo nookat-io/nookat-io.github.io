@@ -40,7 +40,7 @@ npm install
 npm run all
 ```
 
-The logo files are also linked from the site footer, in `public/brand/`.
+The logo files are in `public/brand/`.
 
 ## Deployment
 

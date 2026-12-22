@@ -1,7 +1,7 @@
 /**
  * Sample data and state for the interactive app preview.
  *
- * Structure, labels and actions mirror the real Nookat UI (v0.1.8): the same
+ * Structure, labels and actions mirror the real Nookat UI (v0.1.12): the same
  * pages, table columns, filters and menu items. The values are illustrative
  * and the page labels the preview as sample data.
  */
@@ -9,7 +9,21 @@
 export type View =
   "containers" | "images" | "volumes" | "networks" | "settings";
 
-export type ContainerState = "running" | "paused" | "exited" | "restarting";
+export type ContainerState =
+  "running" | "paused" | "restarting" | "created" | "exited";
+
+export type RestartPolicy = "no" | "always" | "unless-stopped" | "on-failure";
+
+/** The states Settings > Engine and the header show for the managed Colima. */
+export type EngineState =
+  "running" | "starting" | "restarting" | "stopping" | "stopped";
+
+export type VmResources = {
+  cpus: number;
+  memory: number;
+  disk: number;
+  inotify: boolean;
+};
 
 export type Container = {
   id: string;
@@ -19,6 +33,8 @@ export type Container = {
   created: string;
   ports: string[];
   project?: string;
+  network?: string;
+  restartPolicy: RestartPolicy;
 };
 
 export type Image = {
@@ -33,8 +49,11 @@ export type Volume = {
   name: string;
   driver: string;
   scope: "Local" | "Global";
+  size: string;
   mount: string;
   usedBy: string[];
+  /** Created by Docker for a container, not named by a person. Prune removes only these. */
+  anonymous?: boolean;
 };
 
 export type Network = {
@@ -52,7 +71,8 @@ export type PreviewState = {
   images: Image[];
   volumes: Volume[];
   networks: Network[];
-  engineRunning: boolean;
+  engine: EngineState;
+  vm: VmResources;
 };
 
 export const initialState: PreviewState = {
@@ -65,6 +85,8 @@ export const initialState: PreviewState = {
       created: "2 hours ago",
       ports: ["8080:80"],
       project: "storefront",
+      network: "storefront_default",
+      restartPolicy: "unless-stopped",
     },
     {
       id: "c-api",
@@ -74,6 +96,8 @@ export const initialState: PreviewState = {
       created: "2 hours ago",
       ports: ["3000:3000"],
       project: "storefront",
+      network: "storefront_default",
+      restartPolicy: "unless-stopped",
     },
     {
       id: "c-db",
@@ -83,6 +107,8 @@ export const initialState: PreviewState = {
       created: "2 hours ago",
       ports: ["5432:5432"],
       project: "storefront",
+      network: "storefront_default",
+      restartPolicy: "unless-stopped",
     },
     {
       id: "c-redis",
@@ -91,6 +117,7 @@ export const initialState: PreviewState = {
       state: "running",
       created: "3 days ago",
       ports: ["6379:6379"],
+      restartPolicy: "always",
     },
     {
       id: "c-mail",
@@ -99,6 +126,7 @@ export const initialState: PreviewState = {
       state: "exited",
       created: "5 days ago",
       ports: [],
+      restartPolicy: "no",
     },
   ],
   images: [
@@ -157,6 +185,7 @@ export const initialState: PreviewState = {
       name: "storefront_pgdata",
       driver: "local",
       scope: "Local",
+      size: "312.4 MB",
       mount: "/var/lib/docker/volumes/storefront_pgdata/_data",
       usedBy: ["c-db"],
     },
@@ -164,6 +193,7 @@ export const initialState: PreviewState = {
       name: "redis-data",
       driver: "local",
       scope: "Local",
+      size: "1.2 MB",
       mount: "/var/lib/docker/volumes/redis-data/_data",
       usedBy: ["c-redis"],
     },
@@ -171,6 +201,7 @@ export const initialState: PreviewState = {
       name: "mailpit-data",
       driver: "local",
       scope: "Local",
+      size: "96 KB",
       mount: "/var/lib/docker/volumes/mailpit-data/_data",
       usedBy: ["c-mail"],
     },
@@ -178,8 +209,19 @@ export const initialState: PreviewState = {
       name: "legacy_mysql_data",
       driver: "local",
       scope: "Local",
+      size: "1.7 GB",
       mount: "/var/lib/docker/volumes/legacy_mysql_data/_data",
       usedBy: [],
+    },
+    {
+      name: "3f9c2a7be41d8e6f0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f6071",
+      driver: "local",
+      scope: "Local",
+      size: "204.6 MB",
+      mount:
+        "/var/lib/docker/volumes/3f9c2a7be41d8e6f0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f6071/_data",
+      usedBy: [],
+      anonymous: true,
     },
   ],
   networks: [
@@ -219,8 +261,18 @@ export const initialState: PreviewState = {
       gateway: "172.18.0.1",
       system: false,
     },
+    {
+      id: "n-legacy",
+      name: "legacy_backend",
+      driver: "bridge",
+      created: "4 months ago",
+      subnet: "172.19.0.0/16",
+      gateway: "172.19.0.1",
+      system: false,
+    },
   ],
-  engineRunning: true,
+  engine: "running",
+  vm: { cpus: 4, memory: 8, disk: 100, inotify: false },
 };
 
 /** Docker Hub search results shown in the preview's Pull Image dialog. */
@@ -287,21 +339,108 @@ export const isDangling = (i: Image) => i.name === "<none>";
 export const imageInUse = (i: Image, containers: Container[]) =>
   containers.some((c) => c.image === imageRef(i));
 
+export const volumeUsers = (v: Volume, containers: Container[]) =>
+  containers.filter((c) => v.usedBy.includes(c.id)).map((c) => c.name);
+
 export const volumeInUse = (v: Volume, containers: Container[]) =>
-  v.usedBy.some((id) => containers.some((c) => c.id === id));
+  volumeUsers(v, containers).length > 0;
+
+export const removedByVolumePrune = (v: Volume, containers: Container[]) =>
+  Boolean(v.anonymous) && !volumeInUse(v, containers);
+
+/* What the app offers for a container depends on its state alone. */
+export const canStart = (c: Container) =>
+  c.state === "exited" || c.state === "created";
+export const canStop = (c: Container) =>
+  c.state === "running" || c.state === "restarting";
+export const canRestart = canStop;
+export const canPause = (c: Container) => c.state === "running";
+export const canResume = (c: Container) => c.state === "paused";
+export const canOpenTerminal = (c: Container) => c.state === "running";
+export const needsForce = (c: Container) => !canStart(c);
+
+/** Deleting one stopped container runs at once; anything more asks first. */
+export const asksBeforeDeleting = (cs: Container[]) =>
+  cs.length > 1 || cs.some(needsForce);
+
+export const networkInUse = (n: Network, containers: Container[]) =>
+  containers.some((c) => c.network === n.name && needsForce(c));
+
+/** The app opens bash when the container has it and falls back to sh. */
+export const shellOf = (c: Container) =>
+  /^(nginx|node|redis|alpine|golang|traefik|axllent\/mailpit):/.test(c.image)
+    ? "sh"
+    : "bash";
+
+export type Tone = "running" | "paused" | "stopped" | "transitioning";
+
+const STATUS: Record<ContainerState, { tone: Tone; label: string }> = {
+  running: { tone: "running", label: "Running" },
+  paused: { tone: "paused", label: "Paused" },
+  restarting: { tone: "transitioning", label: "Restarting" },
+  created: { tone: "stopped", label: "Created" },
+  exited: { tone: "stopped", label: "Exited" },
+};
+
+export type Status = { tone: Tone; label: string; mixedWith?: Tone };
+
+export const statusOf = (state: ContainerState): Status => STATUS[state];
+
+/** One label when a Compose project agrees with itself, "2/3 running" when it does not. */
+export function groupStatus(members: Container[]): Status {
+  const statuses = members.map((c) => statusOf(c.state));
+  if (new Set(statuses.map((s) => s.label)).size === 1) return statuses[0];
+  const running = statuses.filter((s) => s.tone === "running").length;
+  const others = (["paused", "transitioning", "stopped"] as const).filter(
+    (tone) => statuses.some((s) => s.tone === tone),
+  );
+  const tone = running > 0 ? "running" : others[0];
+  return {
+    tone,
+    label: `${running}/${members.length} running`,
+    mixedWith: others.find((other) => other !== tone),
+  };
+}
+
+const ENGINE_STATUS: Record<EngineState, { tone: Tone; label: string }> = {
+  running: { tone: "running", label: "Running" },
+  starting: { tone: "transitioning", label: "Starting" },
+  restarting: { tone: "transitioning", label: "Restarting" },
+  stopping: { tone: "transitioning", label: "Stopping" },
+  stopped: { tone: "paused", label: "Stopped" },
+};
+
+export const engineStatus = (engine: EngineState): Status =>
+  ENGINE_STATUS[engine];
 
 export type Action =
   | { type: "containers/set"; ids: string[]; state: ContainerState }
+  | { type: "containers/create"; container: Container; volumes: string[] }
   | { type: "containers/delete"; ids: string[] }
-  | { type: "containers/prune" }
-  | { type: "images/prune" }
   | { type: "images/delete"; ids: string[] }
   | { type: "images/pull"; image: Image }
-  | { type: "volumes/prune" }
   | { type: "volumes/delete"; names: string[] }
+  | { type: "networks/create"; network: Network }
   | { type: "networks/delete"; ids: string[] }
-  | { type: "engine/set"; running: boolean }
+  | { type: "engine/set"; engine: EngineState; vm?: VmResources }
   | { type: "reset" };
+
+function mountVolumes(volumes: Volume[], names: string[], by: string) {
+  const known = volumes.map((v) =>
+    names.includes(v.name) ? { ...v, usedBy: [...v.usedBy, by] } : v,
+  );
+  const added = [...new Set(names)]
+    .filter((name) => !volumes.some((v) => v.name === name))
+    .map((name): Volume => ({
+      name,
+      driver: "local",
+      scope: "Local",
+      size: "0 B",
+      mount: `/var/lib/docker/volumes/${name}/_data`,
+      usedBy: [by],
+    }));
+  return [...known, ...added];
+}
 
 export function reducer(state: PreviewState, action: Action): PreviewState {
   switch (action.type) {
@@ -312,20 +451,20 @@ export function reducer(state: PreviewState, action: Action): PreviewState {
           action.ids.includes(c.id) ? { ...c, state: action.state } : c,
         ),
       };
+    case "containers/create":
+      return {
+        ...state,
+        containers: [...state.containers, action.container],
+        volumes: mountVolumes(
+          state.volumes,
+          action.volumes,
+          action.container.id,
+        ),
+      };
     case "containers/delete":
       return {
         ...state,
         containers: state.containers.filter((c) => !action.ids.includes(c.id)),
-      };
-    case "containers/prune":
-      return {
-        ...state,
-        containers: state.containers.filter((c) => c.state !== "exited"),
-      };
-    case "images/prune":
-      return {
-        ...state,
-        images: state.images.filter((i) => imageInUse(i, state.containers)),
       };
     case "images/delete":
       return {
@@ -336,23 +475,34 @@ export function reducer(state: PreviewState, action: Action): PreviewState {
       return state.images.some((i) => imageRef(i) === imageRef(action.image))
         ? state
         : { ...state, images: [action.image, ...state.images] };
-    case "volumes/prune":
-      return {
-        ...state,
-        volumes: state.volumes.filter((v) => volumeInUse(v, state.containers)),
-      };
     case "volumes/delete":
       return {
         ...state,
         volumes: state.volumes.filter((v) => !action.names.includes(v.name)),
       };
+    case "networks/create":
+      return { ...state, networks: [...state.networks, action.network] };
     case "networks/delete":
       return {
         ...state,
         networks: state.networks.filter((n) => !action.ids.includes(n.id)),
       };
     case "engine/set":
-      return { ...state, engineRunning: action.running };
+      return {
+        ...state,
+        engine: action.engine,
+        vm: action.vm ?? state.vm,
+        // Stopping the VM stops every container; only those with a restart
+        // policy come back with it.
+        containers:
+          state.engine === "running" && action.engine !== "running"
+            ? state.containers.map((c) =>
+                needsForce(c) && c.restartPolicy === "no"
+                  ? { ...c, state: "exited" }
+                  : c,
+              )
+            : state.containers,
+      };
     case "reset":
       return initialState;
   }

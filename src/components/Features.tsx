@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import {
+  Check,
   ChevronRight,
   Pause,
   Play,
-  RotateCw,
+  RotateCcw,
   Search,
   Square,
   Trash2,
@@ -66,18 +67,18 @@ function BulkBar() {
           <Pause className="size-3.5" strokeWidth={2} /> Pause
         </span>
         <span className={chip}>
-          <RotateCw className="size-3.5" strokeWidth={2} /> Restart
+          <RotateCcw className="size-3.5" strokeWidth={2} /> Restart
         </span>
-        <span className={cn(chip, "border-[#5a2a24] text-[#f2a297]")}>
-          <Trash2 className="size-3.5" strokeWidth={2} /> Delete
+        <span className={cn(chip, "border-[#5a2a24] text-app-danger")}>
+          <Trash2 className="size-3.5" strokeWidth={2} /> Force Delete
         </span>
       </div>
       <ul className="mt-3 divide-y divide-white/10 border-t border-white/10 text-[13.5px]">
         {[
-          ["storefront-web-1", "running"],
-          ["storefront-api-1", "running"],
-          ["storefront-db-1", "running"],
-        ].map(([name, state]) => (
+          ["storefront-web-1", "Running", "bg-green"],
+          ["redis-cache", "Running", "bg-green"],
+          ["mailpit", "Exited", "bg-app-faint"],
+        ].map(([name, state, dot]) => (
           <li key={name} className="flex items-center gap-3 py-2">
             <span className="grid size-4 place-items-center rounded-[4px] bg-blue text-white">
               <svg viewBox="0 0 12 12" className="size-2.5">
@@ -90,8 +91,8 @@ function BulkBar() {
               </svg>
             </span>
             <span className="flex-1 font-medium text-on-navy">{name}</span>
-            <span className="inline-flex items-center gap-1.5 text-[12.5px] text-green-light">
-              <span className="size-1.5 rounded-full bg-green" />
+            <span className="inline-flex items-center gap-1.5 text-[12.5px] text-on-navy">
+              <span className={cn("size-2 rounded-full", dot)} />
               {state}
             </span>
           </li>
@@ -114,7 +115,7 @@ function LogsVisual() {
       </pre>
       <div className="border-t border-app-line px-3.5 py-2.5 font-mono text-[12px] text-app-muted">
         <span className="text-blue">Terminal</span> runs docker exec -it
-        storefront-api-1 bash
+        storefront-api-1 sh
       </div>
     </div>
   );
@@ -129,19 +130,50 @@ function ComposeVisual() {
           strokeWidth={2}
         />
         <span className="flex-1 font-semibold text-on-navy">storefront</span>
-        <span className="rounded-full border border-white/15 px-2 py-0.5 text-[12px] text-on-navy-muted">
-          3 containers
+        <span className="inline-flex items-center gap-1.5 text-[12.5px] text-on-navy">
+          <span className="flex gap-0.5">
+            <span className="size-2 rounded-full bg-green" />
+            <span className="size-2 rounded-full bg-app-faint" />
+          </span>
+          2/3 running
         </span>
       </div>
-      {["web-1", "api-1", "db-1"].map((n) => (
+      {[
+        ["web-1", "bg-green"],
+        ["api-1", "bg-green"],
+        ["db-1", "bg-app-faint"],
+      ].map(([n, dot]) => (
         <div
           key={n}
           className="flex items-center gap-2 border-t border-white/10 px-3 py-2 pl-9 text-on-navy-muted"
         >
           <span className="flex-1">storefront-{n}</span>
-          <span className="size-1.5 rounded-full bg-green" />
+          <span className={cn("size-2 rounded-full", dot)} />
         </div>
       ))}
+    </div>
+  );
+}
+
+function CreateVisual() {
+  return (
+    <div className="overflow-hidden rounded-xl bg-app text-app-text">
+      <ol className="flex flex-wrap gap-x-4 gap-y-1.5 border-b border-app-line px-3.5 py-2.5 text-[12.5px] text-app-muted">
+        {["Image", "Ports", "Storage", "Environment"].map((step) => (
+          <li key={step} className="flex items-center gap-1.5">
+            <Check className="size-3.5 text-blue" strokeWidth={2.5} />
+            {step}
+          </li>
+        ))}
+        <li className="font-medium text-app-text">Review</li>
+      </ol>
+      <p className="px-3.5 pt-3 text-[12.5px] font-medium">
+        Equivalent docker command
+      </p>
+      <pre className="m-0 px-3.5 pt-1.5 pb-3.5 font-mono text-[12px] leading-[1.7] whitespace-pre-wrap text-app-text/80 [overflow-wrap:anywhere]">
+        docker run -d --name cache --restart unless-stopped -p 6379:6379 --mount
+        type=volume,source=cache-data,target=/data redis:7.4
+      </pre>
     </div>
   );
 }
@@ -159,12 +191,18 @@ function HubVisual() {
           <span className="text-[13.5px] font-medium text-on-navy">
             postgres
           </span>
-          <span className="rounded-md bg-blue-strong px-2 py-1 text-[12px] font-medium text-white">
-            Pull
+          <span className="text-[12.5px] tabular-nums text-on-navy-muted">
+            62%
           </span>
         </div>
         <p className="mt-0.5 text-[12.5px] text-on-navy-muted">
           The PostgreSQL object-relational database
+        </p>
+        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10">
+          <div className="h-full w-[62%] rounded-full bg-blue" />
+        </div>
+        <p className="mt-2 text-[12px] tabular-nums text-on-navy-muted">
+          94.1 MB of 151.8 MB downloaded · 9 of 14 layers ready
         </p>
       </div>
     </div>
@@ -175,7 +213,8 @@ function ResourcesVisual() {
   return (
     <dl className="divide-y divide-white/10 rounded-xl border border-white/10 text-[13px]">
       {[
-        ["storefront_pgdata", "/var/lib/docker/volumes/…"],
+        ["storefront_pgdata", "312.4 MB"],
+        ["legacy_mysql_data", "1.7 GB"],
         ["storefront_default", "172.18.0.0/16"],
         ["bridge", "System"],
       ].map(([k, v]) => (
@@ -213,8 +252,8 @@ export function Features() {
             visual={<BulkBar />}
           >
             Every lifecycle action sits in the row menu, and selecting several
-            containers turns them into bulk actions. Prune Stopped clears out
-            what has exited.
+            containers turns them into bulk actions. Before it kills a running
+            container, Nookat asks and names it.
           </Feature>
           <Feature
             className="md:col-span-5"
@@ -222,12 +261,13 @@ export function Features() {
             title="Logs and a shell, one click away."
             visual={<LogsVisual />}
           >
-            Read a container's logs in place, then copy or download them.
-            Terminal opens your own terminal app with a shell inside the
+            Search the last 1,000 to 10,000 log lines, then copy or download
+            them. Terminal opens your own terminal app with a shell inside the
             container.
           </Feature>
           <Feature
-            className="md:col-span-6 lg:col-span-4"
+            className="md:col-span-5"
+            tone="raised"
             title="Compose projects stay together."
             visual={<ComposeVisual />}
           >
@@ -235,20 +275,30 @@ export function Features() {
             start, stop or delete as a unit.
           </Feature>
           <Feature
-            className="md:col-span-6 lg:col-span-4"
+            className="md:col-span-7"
+            title="Create a container without memorizing flags."
+            visual={<CreateVisual />}
+          >
+            Seven short steps cover ports, volumes, variables, networks and
+            limits. The last one shows the docker command that does the same,
+            ready to copy.
+          </Feature>
+          <Feature
+            className="md:col-span-6"
             title="Pull straight from Docker Hub."
             visual={<HubVisual />}
           >
-            Search Docker Hub and pull without leaving the app. Filter in-use
-            and dangling images, and prune what nothing needs.
+            Search Docker Hub, watch the pull layer by layer and cancel it if
+            you change your mind. Then prune the images no container uses.
           </Feature>
           <Feature
-            className="md:col-span-12 lg:col-span-4"
+            className="md:col-span-6"
             title="Volumes and networks in plain sight."
             visual={<ResourcesVisual />}
           >
-            Mount points, drivers, subnets and gateways at a glance. Prune
-            unused volumes; system networks are protected.
+            See how much each volume holds and which subnet a network uses. A
+            named volume is deleted only after you type its name; system
+            networks are protected.
           </Feature>
         </div>
       </div>

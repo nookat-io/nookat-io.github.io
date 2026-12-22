@@ -1,5 +1,8 @@
 import {
+  type ComponentProps,
+  type FormEvent,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -8,13 +11,20 @@ import {
 } from "react";
 import { Check, Ellipsis, Minus, Search, X } from "lucide-react";
 import { cn } from "@/lib/cn";
-import type { ContainerState } from "./model";
+import type { Status, Tone } from "./model";
 
 export const th =
   "h-9 px-3 text-left text-[11.5px] font-medium text-app-faint first:pl-4 last:pr-4 sm:first:pl-5 sm:last:pr-5";
 export const td =
   "h-12 px-3 text-[12.5px] text-app-muted first:pl-4 last:pr-4 sm:first:pl-5 sm:last:pr-5";
 export const mono = "font-mono text-[11.5px] tabular-nums";
+
+/** " - 5 containers found", or nothing when the list is empty. */
+export const countNote = (count: number, noun: string) =>
+  count === 0 ? "" : ` - ${count} ${noun}${count === 1 ? "" : "s"} found`;
+
+export const emptyTitle = (title: string, query: string) =>
+  query.trim() ? `${title} match "${query.trim()}"` : title;
 
 export function PageHeader({
   title,
@@ -46,16 +56,22 @@ export function AppButton({
   variant = "ghost",
   icon: Icon,
   disabled,
+  type = "button",
+  autoFocus,
 }: {
   children: ReactNode;
   onClick?: () => void;
   variant?: "primary" | "ghost" | "danger";
   icon?: typeof Search;
   disabled?: boolean;
+  type?: "button" | "submit";
+  /** Takes the focus when the dialog it sits in opens. */
+  autoFocus?: boolean;
 }) {
   return (
     <button
-      type="button"
+      type={type}
+      data-autofocus={autoFocus || undefined}
       onClick={onClick}
       disabled={disabled}
       className={cn(
@@ -65,7 +81,7 @@ export function AppButton({
         variant === "ghost" &&
           "border border-app-line text-app-text/85 hover:border-white/20 hover:bg-white/[0.05]",
         variant === "danger" &&
-          "border border-[#5a2a24] text-[#f2a297] hover:bg-[#3a1c18]",
+          "border border-[#5a2a24] text-app-danger hover:bg-[#3a1c18]",
       )}
     >
       {Icon && <Icon className="size-3.5" strokeWidth={2} />}
@@ -115,13 +131,15 @@ export function SearchField({
   value,
   onChange,
   placeholder,
+  wide,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
+  wide?: boolean;
 }) {
   return (
-    <label className="relative block w-full sm:w-56">
+    <label className={cn("relative block w-full", !wide && "sm:w-56")}>
       <span className="sr-only">{placeholder}</span>
       <Search
         className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-app-faint"
@@ -201,29 +219,23 @@ export function Checkbox({
   );
 }
 
-const STATE_STYLE: Record<ContainerState | "exited-group", string> = {
-  running: "bg-green/12 text-green-light ring-green/25",
-  restarting: "bg-amber/12 text-amber ring-amber/25",
-  paused: "bg-amber/12 text-amber ring-amber/25",
-  exited: "bg-white/[0.04] text-app-muted ring-white/10",
-  "exited-group": "bg-white/[0.04] text-app-muted ring-white/10",
+const DOT: Record<Tone, string> = {
+  running: "bg-green",
+  paused: "bg-amber",
+  stopped: "bg-app-faint",
+  transitioning: "bg-blue animate-pulse",
 };
 
-export function StateBadge({ state }: { state: ContainerState }) {
+export function StatusLabel({ status }: { status: Status }) {
   return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11.5px] font-medium ring-1 ring-inset",
-        STATE_STYLE[state],
-      )}
-    >
-      <span
-        className={cn(
-          "size-1.5 rounded-full bg-current",
-          state === "restarting" && "animate-pulse",
+    <span className="inline-flex max-w-full items-center gap-1.5 whitespace-nowrap text-[12.5px] text-app-text">
+      <span aria-hidden="true" className="flex shrink-0 gap-0.5">
+        <span className={cn("size-2 rounded-full", DOT[status.tone])} />
+        {status.mixedWith && (
+          <span className={cn("size-2 rounded-full", DOT[status.mixedWith])} />
         )}
-      />
-      {state}
+      </span>
+      <span className="truncate">{status.label}</span>
     </span>
   );
 }
@@ -233,13 +245,13 @@ export function Tag({
   tone = "neutral",
 }: {
   children: ReactNode;
-  tone?: "neutral" | "live" | "muted";
+  tone?: "neutral" | "blue" | "muted";
 }) {
   return (
     <span
       className={cn(
         "inline-flex items-center rounded-full px-2 py-0.5 text-[11.5px] font-medium ring-1 ring-inset",
-        tone === "live" && "bg-green/12 text-green-light ring-green/25",
+        tone === "blue" && "bg-blue/15 text-blue-light ring-blue/35",
         tone === "neutral" && "bg-white/[0.05] text-app-text/80 ring-white/12",
         tone === "muted" && "text-app-muted ring-white/10",
       )}
@@ -254,6 +266,8 @@ export type MenuItem = {
   onSelect: () => void;
   danger?: boolean;
   icon?: typeof Search;
+  /** Why the action is unavailable. The item is disabled and shows the reason. */
+  blocked?: string;
 };
 
 /** Row "..." menu. Positioned fixed so table scrolling and the window's rounded clip never cut it off. */
@@ -269,11 +283,12 @@ export function RowMenu({
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const id = useId();
+  const height =
+    items.reduce((sum, item) => sum + (item.blocked ? 56 : 34), 0) + 10;
 
   useLayoutEffect(() => {
     if (!open || !button.current) return;
     const r = button.current.getBoundingClientRect();
-    const height = items.length * 34 + 10;
     // Keep the menu inside the preview window, like a native menu inside its app.
     const frame = button.current
       .closest("[data-app-window]")
@@ -286,12 +301,12 @@ export function RowMenu({
       top: below ? r.bottom + 6 : r.top - 6 - height,
       left: Math.max(8, r.right - 188),
     });
-  }, [open, items.length]);
+  }, [open, height]);
 
   useEffect(() => {
     if (open && pos)
       menu.current
-        ?.querySelector<HTMLButtonElement>("button")
+        ?.querySelector<HTMLButtonElement>("button:not(:disabled)")
         ?.focus({ preventScroll: true });
   }, [open, pos]);
 
@@ -312,8 +327,12 @@ export function RowMenu({
       }
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
-        const els = Array.from(menu.current?.querySelectorAll("button") ?? []);
-        const i = els.indexOf(document.activeElement as HTMLButtonElement);
+        const els = Array.from(
+          menu.current?.querySelectorAll<HTMLButtonElement>(
+            "button:not(:disabled)",
+          ) ?? [],
+        );
+        const i = els.findIndex((el) => el === document.activeElement);
         const next = e.key === "ArrowDown" ? i + 1 : i - 1;
         els[(next + els.length) % els.length]?.focus();
       }
@@ -354,7 +373,7 @@ export function RowMenu({
           role="menu"
           aria-label={label}
           style={{ top: pos.top, left: pos.left }}
-          className="fixed z-50 w-[188px] rounded-lg border border-app-line bg-[#141b15] p-1 shadow-[0_18px_40px_-12px_rgba(0,0,0,0.7)]"
+          className="fixed z-50 w-[188px] rounded-lg border border-app-line bg-app-raise p-1 shadow-[0_18px_40px_-12px_rgba(0,0,0,0.7)]"
         >
           {items.map((item) => {
             const Icon = item.icon;
@@ -363,21 +382,35 @@ export function RowMenu({
                 key={item.label}
                 type="button"
                 role="menuitem"
+                disabled={Boolean(item.blocked)}
                 onClick={() => {
                   setOpen(false);
                   item.onSelect();
                 }}
                 className={cn(
-                  "flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[12.5px] outline-none transition-colors focus-visible:bg-white/[0.08]",
+                  "grid min-h-8 w-full grid-cols-[auto_1fr] items-center gap-x-2.5 rounded-md px-2.5 text-left text-[12.5px] outline-none transition-colors focus-visible:bg-white/[0.08] disabled:pointer-events-none",
                   item.danger
-                    ? "text-[#f2a297] hover:bg-[#3a1c18] focus-visible:bg-[#3a1c18]"
+                    ? "text-app-danger hover:bg-[#3a1c18] focus-visible:bg-[#3a1c18]"
                     : "text-app-text/90 hover:bg-white/[0.07]",
                 )}
               >
                 {Icon && (
-                  <Icon className="size-3.5 opacity-80" strokeWidth={2} />
+                  <Icon
+                    className={cn(
+                      "size-3.5",
+                      item.blocked ? "opacity-40" : "opacity-80",
+                    )}
+                    strokeWidth={2}
+                  />
                 )}
-                {item.label}
+                <span className={cn(item.blocked && "opacity-50")}>
+                  {item.label}
+                </span>
+                {item.blocked && (
+                  <span className="col-start-2 pb-1.5 text-[11.5px] text-app-muted">
+                    {item.blocked}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -390,57 +423,317 @@ export function RowMenu({
 /** An in-app dialog that covers the preview's content area, like the app's own modals. */
 export function Sheet({
   title,
+  description,
   onClose,
-  actions,
+  onSubmit,
+  footer,
+  size = "md",
   children,
 }: {
   title: string;
+  description?: ReactNode;
   onClose: () => void;
-  actions?: ReactNode;
+  onSubmit?: () => void;
+  footer?: ReactNode;
+  size?: "sm" | "md" | "lg";
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLFormElement>(null);
   const titleId = useId();
+  const close = useEffectEvent(onClose);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
-    ref.current?.querySelector<HTMLElement>("input, button")?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const dialog = ref.current;
+    // Without a control to start from, the dialog itself takes the focus.
+    (dialog?.querySelector<HTMLElement>("[data-autofocus]") ?? dialog)?.focus({
+      preventScroll: true,
+    });
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
       previous?.focus?.({ preventScroll: true });
     };
-  }, [onClose]);
+  }, []);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    onSubmit?.();
+  };
   return (
-    <div className="absolute inset-0 z-20 flex items-start justify-center bg-[#050806]/70 p-3 pt-6 backdrop-blur-[2px] sm:p-6 sm:pt-10">
-      <div
+    <div className="absolute inset-0 z-20 flex items-start justify-center bg-black/60 p-3 backdrop-blur-[2px] sm:p-5">
+      <form
         ref={ref}
+        noValidate
+        onSubmit={submit}
         role="dialog"
+        tabIndex={-1}
         aria-modal="true"
         aria-labelledby={titleId}
-        className="flex max-h-full w-full max-w-[640px] flex-col overflow-hidden rounded-xl border border-app-line bg-app shadow-[0_30px_60px_-20px_rgba(0,0,0,0.8)]"
+        className={cn(
+          "my-auto flex max-h-full w-full flex-col overflow-hidden rounded-xl outline-none border border-app-line bg-app shadow-[0_30px_60px_-20px_rgba(0,0,0,0.8)]",
+          size === "sm" && "max-w-[480px]",
+          size === "md" && "max-w-[640px]",
+          size === "lg" && "h-full max-w-[800px]",
+        )}
       >
-        <div className="flex items-center justify-between gap-3 border-b border-app-line px-4 py-3">
-          <h4
-            id={titleId}
-            className="truncate text-[13.5px] font-semibold text-app-text"
-          >
-            {title}
-          </h4>
-          <div className="flex items-center gap-1.5">
-            {actions}
-            <button
-              type="button"
-              aria-label="Close"
-              onClick={onClose}
-              className="grid size-7 place-items-center rounded-md text-app-muted hover:bg-white/[0.07] hover:text-app-text"
+        <div className="flex items-start justify-between gap-3 border-b border-app-line px-4 py-3">
+          <div className="min-w-0 pt-1">
+            <h4
+              id={titleId}
+              className="text-[13.5px] font-semibold text-app-text [overflow-wrap:anywhere]"
             >
-              <X className="size-4" strokeWidth={2} />
-            </button>
+              {title}
+            </h4>
+            {description && (
+              <p className="mt-1 text-[12px] leading-relaxed text-app-muted">
+                {description}
+              </p>
+            )}
           </div>
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={onClose}
+            className="grid size-7 shrink-0 place-items-center rounded-md text-app-muted hover:bg-white/[0.07] hover:text-app-text"
+          >
+            <X className="size-4" strokeWidth={2} />
+          </button>
         </div>
-        <div className="scroll-dark min-h-0 overflow-auto">{children}</div>
+        <div className="scroll-dark min-h-0 flex-1 overflow-auto">
+          {children}
+        </div>
+        {footer && (
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-app-line px-4 py-3">
+            {footer}
+          </div>
+        )}
+      </form>
+    </div>
+  );
+}
+
+export type ListedItem = { name: string; note?: string; detail?: string };
+
+function ItemList({ label, items }: { label: string; items: ListedItem[] }) {
+  return (
+    <ul
+      aria-label={label}
+      className="scroll-dark max-h-36 overflow-y-auto rounded-md bg-app-raise py-1 text-[12px]"
+    >
+      {items.map((item) => (
+        <li key={item.name} className="px-3 py-1.5">
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="min-w-0 break-all font-mono text-app-text">
+              {item.name}
+            </span>
+            {item.note && (
+              <span className="shrink-0 text-[11.5px] text-app-muted">
+                {item.note}
+              </span>
+            )}
+          </div>
+          {item.detail && (
+            <p className="mt-0.5 text-[11.5px] text-app-muted">{item.detail}</p>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Asks before something is deleted for good, and names everything it deletes. */
+export function ConfirmSheet({
+  title,
+  consequence,
+  itemsLabel,
+  items,
+  emptyMessage,
+  kept,
+  phrase,
+  confirmText,
+  onConfirm,
+  onClose,
+  children,
+}: {
+  title: string;
+  consequence: string;
+  itemsLabel: string;
+  items: ListedItem[];
+  emptyMessage?: string;
+  kept?: { heading?: string; items: ListedItem[] };
+  /** Has to be typed before the button works. */
+  phrase?: string;
+  confirmText: string;
+  onConfirm: () => void;
+  onClose: () => void;
+  children?: ReactNode;
+}) {
+  const [typed, setTyped] = useState("");
+  const asksPhrase = phrase !== undefined && items.length > 0;
+  const ready = items.length > 0 && (!asksPhrase || typed.trim() === phrase);
+  return (
+    <Sheet
+      size="sm"
+      title={title}
+      description={consequence}
+      onClose={onClose}
+      onSubmit={() => {
+        if (!ready) return;
+        onConfirm();
+        onClose();
+      }}
+      footer={
+        <>
+          <AppButton onClick={onClose} autoFocus={!asksPhrase}>
+            Cancel
+          </AppButton>
+          <AppButton type="submit" variant="danger" disabled={!ready}>
+            {confirmText}
+          </AppButton>
+        </>
+      }
+    >
+      <div className="grid gap-3 p-4">
+        {children}
+        {items.length > 0 && <ItemList label={itemsLabel} items={items} />}
+        {items.length === 0 && emptyMessage && (
+          <p className="rounded-md bg-app-raise px-3 py-2 text-[12.5px] text-app-text">
+            {emptyMessage}
+          </p>
+        )}
+        {kept && kept.items.length > 0 && (
+          <div className="grid gap-1.5">
+            {kept.heading && (
+              <p className="text-[12.5px] font-medium text-app-text">
+                {kept.heading}
+              </p>
+            )}
+            <ItemList label="In use" items={kept.items} />
+          </div>
+        )}
+        {asksPhrase && (
+          <label className="grid gap-1.5 text-[12.5px] text-app-text">
+            <span>
+              Type{" "}
+              <span className="break-all rounded bg-app-raise px-1 font-mono font-medium">
+                {phrase}
+              </span>{" "}
+              to confirm
+            </span>
+            <TextInput
+              data-autofocus
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+            />
+          </label>
+        )}
       </div>
+    </Sheet>
+  );
+}
+
+const control =
+  "h-8 w-full min-w-0 rounded-md border border-app-line bg-app-side px-2.5 text-[12.5px] text-app-text caret-blue outline-none transition-[border-color,box-shadow] placeholder:text-app-faint focus-visible:border-blue/70 focus-visible:shadow-[0_0_0_3px_rgba(20,148,242,0.18)] disabled:opacity-50 aria-invalid:border-[#a8493c]";
+
+export function TextInput({ className, ...props }: ComponentProps<"input">) {
+  return (
+    <input
+      autoComplete="off"
+      spellCheck={false}
+      className={cn(control, className)}
+      {...props}
+    />
+  );
+}
+
+export function SelectInput({ className, ...props }: ComponentProps<"select">) {
+  return <select className={cn(control, "pr-1", className)} {...props} />;
+}
+
+export function FieldError({ children }: { children?: ReactNode }) {
+  if (!children) return null;
+  return <p className="text-[11.5px] text-app-danger">{children}</p>;
+}
+
+/** A labelled control with a hint that gives way to the error. */
+export function Field({
+  label,
+  hint,
+  error,
+  children,
+}: {
+  label: string;
+  hint?: ReactNode;
+  error?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid content-start gap-1.5">
+      <label className="grid gap-1.5 text-[12.5px] font-medium text-app-text">
+        {label}
+        {children}
+      </label>
+      <FieldError>{error}</FieldError>
+      {hint && !error && <p className="text-[11.5px] text-app-muted">{hint}</p>}
+    </div>
+  );
+}
+
+export function Switch({
+  label,
+  checked,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={cn(
+        "relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-40",
+        checked ? "bg-blue-strong" : "bg-white/20",
+      )}
+    >
+      <span
+        className={cn(
+          "absolute top-0.5 size-4 rounded-full bg-app shadow transition-[left] duration-200",
+          checked ? "left-[18px]" : "left-0.5",
+        )}
+      />
+    </button>
+  );
+}
+
+/** A settings row: what it is on the left, its control on the right. */
+export function SettingRow({
+  label,
+  description,
+  children,
+}: {
+  label: string;
+  description?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
+      <div className="min-w-0">
+        <p className="text-[12.5px] font-medium text-app-text">{label}</p>
+        {description && (
+          <p className="mt-0.5 text-[12px] text-app-muted">{description}</p>
+        )}
+      </div>
+      {children && (
+        <div className="flex shrink-0 items-center gap-2">{children}</div>
+      )}
     </div>
   );
 }
